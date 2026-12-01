@@ -77,6 +77,8 @@ jobs:
 
       - name: Build examples
         if: steps.base-report.outputs.cache-hit != 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           output="$RUNNER_TEMP/example-dist"
           mkdir -p "$output"

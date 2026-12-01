@@ -37,6 +37,12 @@ fn compile_pass() {
             p(dangerously_set_inner_html="<span>Test</span>")
         };
 
+        let paragraph = |text: &'static str| p().children(text);
+        let _: View = view! {
+            paragraph(Some("initial text").unwrap(); class="my-class")
+            paragraph("no attributes";)
+        };
+
         let attributes = Attributes::default();
         let _: View = view! {
             p(..attributes)
@@ -52,6 +58,36 @@ fn compile_pass() {
             p(class="my-class", data-ref-me="my-value")
         };
     });
+}
+
+#[derive(Default)]
+struct DirectiveWidget(View);
+
+impl DirectiveWidget {
+    fn apply<T>(self, setter: impl FnOnce(Self, T) -> Self, value: T) -> Self {
+        setter(self, value)
+    }
+
+    fn label(self, _key: &str, _label: &str) -> Self {
+        self
+    }
+
+    fn content(self, children: impl Into<Children>) -> Self {
+        Self(children.into().view)
+    }
+
+    fn build(self) -> View {
+        self.0
+    }
+}
+
+fn directives(label: Option<&str>) -> Option<View> {
+    // `?` must return from this function, not from a generated closure.
+    Some(view! {
+        DirectiveWidget::default(apply:label("name",)=label?) {
+            :apply:content { p { "Content" } }
+        }
+    })
 }
 
 fn main() {}

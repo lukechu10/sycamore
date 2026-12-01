@@ -35,7 +35,16 @@ pub enum NodeType {
 
 pub struct TagNode {
     pub ident: TagIdent,
-    pub props: Vec<Attribute>,
+    pub args: Vec<Expr>,
+    pub attributes: Vec<Attribute>,
+    pub children: Root,
+    pub slots: Vec<Slot>,
+}
+
+/// A named child block: `:name { ... }` or `:directive:name { ... }`.
+pub struct Slot {
+    pub directive: Option<Ident>,
+    pub ident: Ident,
     pub children: Root,
 }
 
@@ -56,8 +65,13 @@ impl TagIdent {
     }
 }
 
-/// Represents an attribute on an element or component.
-pub enum Attribute {
+/// Represents an attribute on an element or component, optionally prefixed by `directive:`.
+pub struct Attribute {
+    pub directive: Option<Ident>,
+    pub kind: AttributeKind,
+}
+
+pub enum AttributeKind {
     /// Syntax: `<ident>=<value>`.
     Plain { ident: Ident, value: Expr },
     /// Syntax: `<hyphenated-name>=<value>`.
@@ -73,12 +87,6 @@ pub enum Attribute {
     FnCallAssign {
         ident: Ident,
         args: Punctuated<Expr, Token![,]>,
-        value: Expr,
-    },
-    /// Syntax: `<dir>:<ident>=<value>`.
-    Directive {
-        dir: Ident,
-        ident: Ident,
         value: Expr,
     },
     /// Syntax: `..<value>`
