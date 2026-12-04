@@ -75,6 +75,11 @@ impl NodeHandle {
         let mut nodes = self.1.nodes.borrow_mut();
         // Release memory.
         if let Some(this) = nodes.remove(self.0) {
+            // The parent's list may already have been taken by dispose_children.
+            if let Some(parent) = nodes.get_mut(this.parent) {
+                parent.children.retain(|&id| id != self.0);
+            }
+
             // Remove self from all dependencies.
             for dependent in this.dependents {
                 // dependent might have been removed if it is a child node.
@@ -134,7 +139,85 @@ impl NodeHandle {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
     use crate::*;
+
+    fn record_cleanup(log: &Rc<RefCell<Vec<&'static str>>>, entry: &'static str) {
+        let log = Rc::clone(log);
+        on_cleanup(move || log.borrow_mut().push(entry));
+    }
+
+    #[test]
+    fn disposed_children_do_not_accumulate_under_live_parent() {
+        let root = create_root(|| {
+            let parent = use_current_scope();
+            let baseline = parent.1.nodes.borrow()[parent.0].children.len();
+
+            for _ in 0..128 {
+                let child = create_child_scope(|| {});
+                child.dispose();
+                let nodes = parent.1.nodes.borrow();
+                assert!(!nodes.contains_key(child.0));
+                assert_eq!(
+                    nodes[parent.0].children.len(),
+                    baseline,
+                    "disposed IDs remain in the owner"
+                );
+            }
+        });
+        root.dispose();
+    }
+
+    #[test]
+    fn explicit_child_disposal_preserves_sibling_cleanup_order() {
+        let log = Rc::new(RefCell::new(Vec::new()));
+        let root = create_root(|| {
+            let parent = use_current_scope();
+            let first = create_child_scope(|| {
+                record_cleanup(&log, "first");
+                create_child_scope(|| record_cleanup(&log, "first descendant"));
+            });
+            let removed = create_child_scope(|| record_cleanup(&log, "removed"));
+            let third = create_child_scope(|| record_cleanup(&log, "third"));
+            let fourth = create_child_scope(|| record_cleanup(&log, "fourth"));
+
+            removed.dispose();
+            removed.dispose();
+            assert_eq!(*log.borrow(), ["removed"]);
+            assert_eq!(
+                parent.1.nodes.borrow()[parent.0].children,
+                [first.0, third.0, fourth.0]
+            );
+        });
+
+        root.dispose();
+        assert_eq!(
+            *log.borrow(),
+            ["removed", "first", "first descendant", "third", "fourth"]
+        );
+    }
+
+    #[test]
+    fn parent_cleanup_can_dispose_a_child_from_the_taken_list() {
+        let log = Rc::new(RefCell::new(Vec::new()));
+        let root = create_root(|| {
+            let parent = use_current_scope();
+            create_child_scope(|| record_cleanup(&log, "first"));
+            let child = create_child_scope(|| record_cleanup(&log, "second"));
+            let log = Rc::clone(&log);
+            on_cleanup(move || {
+                assert!(parent.1.nodes.borrow()[parent.0].children.is_empty());
+                log.borrow_mut().push("parent");
+                child.dispose();
+                assert!(!parent.1.nodes.borrow().contains_key(child.0));
+            });
+        });
+
+        root.dispose();
+        assert_eq!(*log.borrow(), ["parent", "second", "first"]);
+    }
 
     #[test]
     fn dispose_cleans_up_downstream_dependents() {
